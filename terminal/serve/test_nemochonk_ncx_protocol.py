@@ -33,6 +33,15 @@ class Done(unittest.TestCase):
         self.assertEqual((eng.last["finish"], eng.last["reused"]), ("cancel", 64))
         self.assertNotIn("hits", eng.last)
 
+    def test_interrupted_prefill_counts_only_finished_rows(self):
+        eng = object.__new__(server.StrataEngine)
+        eng.nemochonk_engine = True
+        eng._parse_done("DONE 0 100000 5100.00 0.00 stopped 0 0 8192 0 0 prompt_read=4096")
+        self.assertEqual(server.prompt_tokens_seen(100000, eng.last), 12288)
+        self.assertEqual(eng.last["reused"], 8192)
+        eng._parse_done("DONE 0 100000 5100.00 0.00 stopped 0 0 8192 0 0")
+        self.assertNotIn("prompt_read", eng.last)
+
     def test_stopped_and_length(self):
         eng = object.__new__(server.StrataEngine)
         eng.last = {}

@@ -1065,20 +1065,25 @@ static int run_serve_ncx(Engine& e, int tmax, bool prefix_cache, int max_ckpts, 
             o += T;
             if (o == n) e.logits(T - 1, 1);
             if (o < n && (o % 4096 == 0 || o == pre_tail)) { std::vector<int> save(live); live.resize((size_t)o); add_ckpt(); live = std::move(save); }
-            const double nw = now_s();
-            if (nw - last_pp > 0.25 || o == n) {
+            // The forward and logits launches are asynchronous. Measure completed rows, not
+            // host submission speed (the final checkpoint may not synchronize until after PP).
+            // Preserve overlap for small chunks that do not publish progress.
+            if (o == n || now_s() - last_pp > 0.25) {
+                CK(cudaStreamSynchronize(e.st));
+                const double nw = now_s();
                 std::printf("PP %d %d %.2f %.2f\n", o, n, (nw - t0) * 1000.0, (o - reused) / std::max(1e-9, nw - t0));
                 std::fflush(stdout);
                 last_pp = nw;
             }
             if (stop_req()) { stopped = true; break; }
         }
+        if (stopped) CK(cudaStreamSynchronize(e.st));  // STOP can land between progress reports
         const double pp_ms = (now_s() - t0) * 1000.0;
         if (stopped) {
             if (e.pp_on) e.pp_end();
             live.resize((size_t)o);
             prune();
-            std::printf("DONE 0 %d %.2f 0.00 stopped 0 0 %d 0 0\n", n, pp_ms, reused);
+            std::printf("DONE 0 %d %.2f 0.00 stopped 0 0 %d 0 0 prompt_read=%d\n", n, pp_ms, reused, o - reused);
             std::fflush(stdout);
             continue;
         }
