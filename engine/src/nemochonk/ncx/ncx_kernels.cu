@@ -1637,7 +1637,16 @@ void launch_gdp_prefill_fused(__nv_bfloat16* d_fused, __nv_bfloat16* q_conv, __n
 
 void launch_gdp_verify_ro(const GdpCommitDesc& desc, const __nv_bfloat16* o_norm_w, __nv_bfloat16* d_o, __nv_bfloat16* d_onorm,
                           int T, int H, float decay_lower_bound, float eps, cudaStream_t st) {
+#if defined(STRATA_USE_HIP)
+    // HIP decode uses the fused Wave32 recurrence. Use that very kernel for verification too:
+    // a separate implementation can change rounding, even for row zero of a correct window.
+    hipq::k_hip_gdp_fused<<<dim3(H), 256, 0, st>>>(
+        desc.ver_fused, T, desc.q_conv, desc.conv_w, desc.k_conv, desc.conv_w + gdppp::K_OFF * 4,
+        desc.v_conv, desc.conv_w + gdppp::V_OFF * 4, desc.A_log, desc.dt_bias, desc.ssm,
+        o_norm_w, d_onorm, H, decay_lower_bound, eps, nullptr, nullptr, nullptr, nullptr, false);
+#else
     gdppp::launch_gdp_verify_ro_impl(desc, o_norm_w, d_o, d_onorm, T, H, decay_lower_bound, eps, st);
+#endif
 }
 
 void launch_gdp_commit(const GdpCommitDesc* d_descs, int n_layers, int n_commit, int H, float decay_lower_bound, cudaStream_t st) {
