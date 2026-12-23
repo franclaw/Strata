@@ -341,7 +341,7 @@ __global__ void __launch_bounds__(256) k_hip_gdp_fused(
     const __nv_bfloat16* __restrict__ onw, __nv_bfloat16* __restrict__ out,
     int H, float decay_lower_bound, float eps,
     __nv_bfloat16* __restrict__ q_hist, __nv_bfloat16* __restrict__ k_hist,
-    __nv_bfloat16* __restrict__ v_hist, float* __restrict__ ssm_hist) {
+    __nv_bfloat16* __restrict__ v_hist, float* __restrict__ ssm_hist, bool commit) {
     constexpr int DV = 64, NHH = 3, NW = 8, RPW = DV / NW;
     constexpr int NQ = 128, NK = NHH * 128, NV = NHH * DV, NCH = NQ + NK + NV;
     __shared__ __align__(16) __nv_bfloat16 s_q[128];
@@ -496,6 +496,8 @@ __global__ void __launch_bounds__(256) k_hip_gdp_fused(
         if (t + 1 < T) __syncthreads();
     }
 
+    // Verification is read-only. Only the accepted prefix is applied by launch_gdp_commit.
+    if (!commit) return;
     // Store final SSM + conv1d states ONCE after all T tokens
     #pragma unroll
     for (int r = 0; r < RPW; ++r) head_state4[(int64_t)(dv0 + r) * 32 + lane] = s[r];
@@ -532,7 +534,7 @@ void launch_gdp_fused(const __nv_bfloat16* fused_in, int T,
     hipq::k_hip_gdp_fused<<<dim3(n_heads), dim3(256), 0, st>>>(
         fused_in, T, q_st, q_w, k_st, k_w, v_st, v_w, A_log, dt_bias,
         ssm_state, o_norm_w, out, n_heads, decay_lower_bound, eps,
-        q_hist, k_hist, v_hist, ssm_hist);
+        q_hist, k_hist, v_hist, ssm_hist, true);
 #else
     (void)fused_in; (void)T; (void)q_st; (void)q_w; (void)k_st; (void)k_w;
     (void)v_st; (void)v_w; (void)A_log; (void)dt_bias; (void)ssm_state;
