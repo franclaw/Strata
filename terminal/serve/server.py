@@ -1640,6 +1640,12 @@ class StrataEngine:
             self.last.update(offloaded=int(f[15]))
         if getattr(self, "nemochonk_engine", False) and len(f) >= 13:     # strata-nemochonk (nc/fastmtp): `... reused hits lookups pred_drafted pred_accepted`
             self.last.update(pred_drafted=int(f[11]), pred_accepted=int(f[12]))
+        # NCX stopped during prefill: the logical prompt length is not completed work.
+        # The shorter DONE has no prediction fields, only the uncached rows processed.
+        if getattr(self, "nemochonk_engine", False) and len(f) == 12 and f[5] == "stopped":
+            key, _, value = f[11].partition("=")
+            if key == "prompt_read" and value.isdigit() and int(value) <= int(f[2]) - int(f[8]):
+                self.last["prompt_read"] = int(value)
         for tok in f[16:]:                                # key=value fields after the positional ones (the prompt's
             key, eq, value = tok.partition("=")           # first chunk and its streamed expert blobs)
             if eq and key in ("chunk", "experts_streamed"):
